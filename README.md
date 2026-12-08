@@ -1,0 +1,2 @@
+# odak
+Odak — pomodoro zamanlayıcı
