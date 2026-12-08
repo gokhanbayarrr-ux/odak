@@ -30,14 +30,15 @@ button{cursor:pointer;border:0;border-radius:8px;min-height:40px}
 <style>
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0 14px}
 .logo{display:flex;align-items:center;gap:8px;font-weight:700;font-size:21px}
-.hbtn{display:flex;gap:8px}
+.hbtn{display:flex;gap:8px;align-items:center}
+.sd{font-size:13px;opacity:.85;white-space:nowrap}
 .bar{height:2px;background:rgba(0,0,0,.12);border-radius:2px;margin-bottom:36px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:#fff;transition:width .4s linear}
 </style>
 <div class="wrap">
 <header>
   <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="9" fill="#fff"/><path d="M12 4c-1-2-3-2.5-4-2 1.5.5 2.5 1.5 3 2.5M12 4c1-2 3-2.5 4-2-1.5.5-2.5 1.5-3 2.5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M8 13l3 3 5-6" stroke="var(--bg)" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Odak</div>
-  <div class="hbtn"><button class="ghost" id="bRep">Rapor</button><button class="ghost" id="bSet">Ayarlar</button></div>
+  <div class="hbtn"><span class="sd" id="syncDot"></span><button class="ghost" id="bRep">Rapor</button><button class="ghost" id="bSet">Ayarlar</button></div>
 </header>
 <div class="bar"><i id="prog"></i></div>
 
@@ -144,6 +145,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 .week div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:13px;color:var(--mut)}
 .week i{display:block;width:100%;background:var(--p);border-radius:4px 4px 0 0;min-height:2px;margin:4px 0}
 .week em{font-style:normal;color:var(--cink);font-weight:600;font-size:12px}
+.sync{padding:16px 0 4px;border-top:1px solid rgba(127,127,127,.15)}
+.hint{font-size:14px;color:var(--mut);margin:6px 0 10px}.hint a{color:inherit}
+#syOff,#syOn{display:flex;gap:8px;flex-wrap:wrap}#syOff[hidden],#syOn[hidden]{display:none}
+#syTok{flex:1;padding:9px;border-radius:6px;border:0;background:rgba(127,127,127,.12);color:inherit;font-size:16px}
+.bt.lt{background:rgba(127,127,127,.15);color:inherit}
 </style>
 <div class="ov" id="ovSet"><div class="dlg" role="dialog" aria-label="Ayarlar">
   <div class="dh"><h3>Ayarlar</h3><button class="x" data-close>×</button></div>
@@ -160,6 +166,13 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
     <div class="row"><span>Bitince görevi otomatik işaretle</span><input type="checkbox" class="sw" id="sAC"></div>
     <div class="row"><span>Bitince görevi listenin sonuna at</span><input type="checkbox" class="sw" id="sAM"></div>
     <div class="row"><span>Alarm sesi</span><input type="checkbox" class="sw" id="sSnd"></div>
+    <div class="sync">
+      <div style="font-weight:700">Cihazlar arası eşitleme</div>
+      <p class="hint">Görevler, ayarlar ve rapor GitHub hesabındaki gizli bir Gist'te saklanır. <a href="https://github.com/settings/tokens/new?scopes=gist&description=Odak%20senkron" target="_blank" rel="noopener">Buradan</a> yalnızca <b>gist</b> yetkili bir anahtar oluştur ve aşağıya yapıştır. Her cihazda bir kez yapılır.</p>
+      <div id="syOff"><input type="password" id="syTok" placeholder="ghp_…" autocomplete="off" aria-label="GitHub anahtarı"><button class="bt dark" id="syCon">Bağlan</button></div>
+      <div id="syOn" hidden><button class="bt lt" id="syNow">Şimdi eşitle</button><button class="bt txt" id="syOut">Bağlantıyı kes</button></div>
+      <div class="hint" id="syMsg"></div>
+    </div>
   </div>
   <div class="df"><button class="bt dark" data-close>Tamam</button></div>
 </div></div>
@@ -190,7 +203,11 @@ let mode=st.mode,round=st.round,left=S[mode]*60,running=false,endAt=0,tick=null,
 
 const names={p:'Odaklanma zamanı!',s:'Mola zamanı!',l:'Uzun mola zamanı!'};
 const fmt=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');
-const persist=()=>{save('odak.tasks',tasks);save('odak.act',actId);save('odak.state',{mode,round})};
+const FN='odak-data.json';
+let sy=load('odak.sync',null),upd=load('odak.upd',0),snap='',pushT=null,busy=false;
+const data=()=>({tasks,actId,set:S,log});
+const persist=()=>{save('odak.tasks',tasks);save('odak.act',actId);save('odak.state',{mode,round});save('odak.set',S);save('odak.log',log);
+  const j=JSON.stringify(data());if(j!==snap){if(snap){upd=Date.now();save('odak.upd',upd);schedulePush()}snap=j}};
 
 function paint(){
   $('time').textContent=fmt(left);
@@ -316,9 +333,48 @@ $('bRep').onclick=()=>{
   $('stats').innerHTML=`<div class="st"><b>${(log[dayKey()]?.m||0)}</b><span>bugün (dk)</span></div><div class="st"><b>${(total/60).toFixed(1)}</b><span>toplam saat</span></div><div class="st"><b>${streak}</b><span>gün seri</span></div>`;
   $('week').innerHTML=days.map((d,i)=>`<div><em>${vals[i]||''}</em><i style="height:${vals[i]/mx*100}%"></i>${dn[d.getDay()]}</div>`).join('');
   $('ovRep').classList.add('open')};
-$('rstRep').onclick=()=>{log={};save('odak.log',log);$('bRep').click()};
+$('rstRep').onclick=()=>{log={};persist();$('bRep').click()};
+
+const gh=(path,opt={})=>fetch('https://api.github.com'+path,Object.assign({},opt,{headers:{Authorization:'Bearer '+sy.token,Accept:'application/vnd.github+json','Content-Type':'application/json'}}))
+  .then(r=>{if(!r.ok)throw new Error(r.status===401?'Anahtar geçersiz ya da süresi dolmuş.':r.status===404?'Gist bulunamadı ya da anahtarın gist yetkisi yok.':'GitHub hatası ('+r.status+').');return r.json()});
+function setStat(t,err){$('syncDot').textContent=sy?(err?'☁ Eşitleme hatası':t):'';$('syMsg').textContent=err?t:(sy?t.replace('☁ ',''):t);$('syMsg').style.color=err?'#d33':''}
+function syncUI(){$('syOff').hidden=!!sy;$('syOn').hidden=!sy;if(!sy)$('syncDot').textContent=''}
+const payload=()=>JSON.stringify({files:{[FN]:{content:JSON.stringify(Object.assign({v:1,updated:upd},data()))}}});
+function schedulePush(){if(!sy)return;clearTimeout(pushT);pushT=setTimeout(push,1500)}
+async function push(){if(!sy)return;if(busy){schedulePush();return}busy=true;setStat('☁ Eşitleniyor…');
+  try{await gh('/gists/'+sy.gistId,{method:'PATCH',body:payload()});setStat('☁ Eşitlendi')}catch(e){setStat(e.message,1)}busy=false}
+function apply(r){
+  const full=left===S[mode]*60;
+  tasks=Array.isArray(r.tasks)?r.tasks:[];actId=r.actId??null;S=Object.assign(S,r.set||{});log=r.log||{};
+  upd=r.updated||0;save('odak.upd',upd);snap=JSON.stringify(data());
+  if(!running&&full)left=S[mode]*60;
+  renderTasks();
+}
+async function pull(force){if(!sy||busy||editId||adding)return;busy=true;setStat('☁ Eşitleniyor…');
+  try{const g=await gh('/gists/'+sy.gistId);const f=g.files&&g.files[FN];const r=f?JSON.parse(f.content):null;busy=false;
+    if(r&&(force||r.updated>upd))apply(r);
+    else if(!r||r.updated<upd){await push();return}
+    setStat('☁ Eşitlendi');
+  }catch(e){busy=false;setStat(e.message,1)}}
+async function connect(){const tok=$('syTok').value.trim();if(!tok){$('syTok').focus();return}
+  sy={token:tok};$('syMsg').textContent='Bağlanıyor…';$('syMsg').style.color='';
+  try{const list=await gh('/gists?per_page=100');const g=list.find(x=>x.files&&x.files[FN]);
+    if(g){sy.gistId=g.id;save('odak.sync',sy);syncUI();await pull(true)}
+    else{if(!upd){upd=Date.now();save('odak.upd',upd)}
+      const n=await gh('/gists',{method:'POST',body:JSON.stringify({description:'Odak zamanlayıcı eşitleme verisi',public:false,files:JSON.parse(payload()).files})});
+      sy.gistId=n.id;save('odak.sync',sy);syncUI();setStat('☁ Eşitlendi')}
+    $('syTok').value='';
+  }catch(e){sy=null;syncUI();setStat(e.message,1)}}
+$('syCon').onclick=connect;
+$('syTok').onkeydown=e=>{if(e.key==='Enter')connect()};
+$('syNow').onclick=()=>pull();
+$('syOut').onclick=()=>{sy=null;save('odak.sync',null);syncUI();setStat('Bağlantı kesildi. Veriler bu cihazda kalmaya devam ediyor.')};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
+setInterval(()=>{if(!document.hidden)pull()},60000);
 
 renderTasks();
+syncUI();
+if(sy)pull();
 }
 </script>
 </body>
